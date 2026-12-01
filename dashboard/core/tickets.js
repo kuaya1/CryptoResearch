@@ -34,6 +34,16 @@ const { compactTs, randomId, isProjectId } = require('./ids');
 
 const PROMPT_VERSION = 'cr-ticket-prompt@1';
 const FORMAT = 'cr.ticket.v1';
+// cr-ticket-prompt@2 and cr.ticket.v2 (2026-12-01): @1 plus one proposal,
+// SHORT_CANDIDATE, the rejection as a paper short. It is sized by the short
+// sleeve's own gate (core/short-gate.js) into desk.short and never into the
+// long fields the books and the mandate read: for those a SHORT_CANDIDATE is
+// WATCH_ONLY with no risk. Off unless Eric turns it on (settings
+// tickets.short_sleeve.enabled); a ticket keeps the version it was opened
+// under, and an @1 ticket is opened, saved and read exactly as before.
+const PROMPT_V2 = 'cr-ticket-prompt@2';
+const FORMAT_V2 = 'cr.ticket.v2';
+const SHORT_CANDIDATE = 'SHORT_CANDIDATE';
 // @2 (Eric, 2026-10-24): a native L1 coin of at least $10B market cap passes
 // the exit check without a DEX quote (exit_basis native_l1_liquid). A ticket
 // keeps the version it froze: @1 tickets are read without the exemption.
@@ -77,6 +87,8 @@ const PACKET_FORMAT = 'cr.ticket-packet.v1';
 const TICKET_RE = /^tk_\d{4}-\d{2}-\d{2}T\d{6}Z_[a-z2-9]{5}$/;
 const RECEIPT_RE = /^tr_\d{4}-\d{2}-\d{2}T\d{6}Z_[a-z2-9]{5}$/;
 const PROPOSALS = ['ACCUMULATE', 'LIMIT_TRAP', 'TRIM_EXIT', 'WATCH_ONLY', 'HARD_PASS'];
+// What a cr.ticket.v2 block may propose; a cr.ticket.v1 block is held to PROPOSALS.
+const PROPOSALS_V2 = [...PROPOSALS, SHORT_CANDIDATE];
 const RISK_TAKING = new Set(['ACCUMULATE', 'LIMIT_TRAP']);
 const VERDICTS = ['thesis_survives', 'thesis_damaged', 'fatal_flaw'];
 const TESTS = ['mercenary_emissions', 'tax_revenue', 'exit_slippage', 'unverified_claims'];
@@ -174,6 +186,15 @@ function sizingOf(ws) {
 function exitSizesOf(sizing) {
   return [...new Set([...(sizing.exit_sizes_usd || [2000]), sizing.exit_size_usd])].sort((a, b) => a - b);
 }
+
+// The short sleeve (2026-12-01): on only when Eric set it so. While it is off
+// every new ticket is cr-ticket-prompt@1, as before.
+function shortSleeveOn(ws) {
+  const s = ws.settings && ws.settings.tickets && ws.settings.tickets.short_sleeve;
+  return Boolean(s && s.enabled === true);
+}
+const isV2 = (ticket) => Boolean(ticket && ticket.versions && ticket.versions.format === FORMAT_V2);
+const priceStaleMinutes = (ws) => (ws.settings && ws.settings.freshness && ws.settings.freshness.price_stale_minutes) || 90;
 
 // Eric's choice, not a universal rule: the share of hours since a ticket with
 // at least one hourly price reading below which a price check reads unknown.
@@ -423,6 +444,53 @@ function fundamentalsOf(ws, project, now) {
   }
 }
 
+// The short sleeve's evidence, frozen into a cr-ticket-prompt@2 ticket's
+// packet: the perp reading the desk has stored for this ticker (verified only
+// when its oracle price agrees with the desk's own fresh stored price), the
+// fee and revenue trend of the desk's own DefiLlama series, and the newest
+// radar trigger. All of it is read from stored records; nothing is fetched
+// and a missing reading is said as such, never filled.
+function shortEvidenceOf(ws, project, market, now) {
+  const SG = require('./short-gate');
+  const price = SG.priceReading(market, now, priceStaleMinutes(ws));
+  let snapshot = null;
+  let records = [];
+  try {
+    const RS = require('./radar-store');
+    snapshot = RS.readSnapshot(ws);
+    records = RS.readTriggers(ws);
+  } catch (_) { /* no stored reading */ }
+  const perp = SG.perpEvidence({ symbol: project.symbol || null, snapshot, price, now });
+  let feeTrend;
+  try {
+    const st = require('./fundamentals').stateFor(ws, project, now);
+    feeTrend = st.snapshot && (st.state === 'fresh' || st.state === 'fresh_last_failed') ? SG.feeTrendsOfSnapshot(st.snapshot) : { state: 'unavailable', reason: st.reason || `The DefiLlama series is ${st.state}.`, fees: null, revenue: null };
+  } catch (err) {
+    feeTrend = { state: 'unavailable', reason: String(err && err.message || err).slice(0, 200), fees: null, revenue: null };
+  }
+  return {
+    schema_version: SG.EVIDENCE_VERSION,
+    captured_at: iso(now),
+    rules: { ...SG.RULES },
+    price_at_capture: price,
+    perp,
+    fee_trend: feeTrend,
+    radar: SG.radarEvidence({ records, coin: perp.state === 'verified' ? perp.coin : null, now }),
+    supply_lp_event: { status: 'unknown', reason: 'No supply or liquidity-pool event source is read by the short sleeve yet.' },
+  };
+}
+
+// The short gate for a saved SHORT_CANDIDATE: the block's own short proposal
+// and tests, the packet's frozen evidence, and the stored price as it stands
+// at the save (the latest when there is one, else the packet's).
+function shortGateOf(ws, project, packet, content, sizing, now) {
+  const SG = require('./short-gate');
+  let latest = null;
+  try { latest = marketOf(ws, project); } catch (_) { latest = null; }
+  const market = latest && isNum(latest.price_usd) ? latest : packet.market || null;
+  return SG.shortGate({ short: content.proposal.short, prosecution: content.prosecution, evidence: packet.short_sleeve || null, price: SG.priceReading(market, now, priceStaleMinutes(ws)), sizing });
+}
+
 // ---------------------------------------------------------------------------
 // The sizing gate (cr-ticket-sizing@1, @2, @3): deterministic, from the frozen
 // basis and the sizing the ticket froze.
@@ -555,11 +623,12 @@ function templateText(ws, name) {
 }
 
 function skeleton(ticket) {
+  const v2 = isV2(ticket);
   return {
-    format: FORMAT,
+    format: v2 ? FORMAT_V2 : FORMAT,
     ticket_id: ticket.ticket_id,
     project_id: ticket.project_id,
-    prompt_version: PROMPT_VERSION,
+    prompt_version: v2 ? PROMPT_V2 : PROMPT_VERSION,
     role: 'prosecutor',
     model: 'claude',
     model_version: null,
@@ -574,15 +643,30 @@ function skeleton(ticket) {
       strongest_bull_rebuttal: '',
     },
     proposal: {
-      proposal_type: PROPOSALS.join(' | '),
+      proposal_type: (v2 ? PROPOSALS_V2 : PROPOSALS).join(' | '),
       non_consensus_thesis: 'one sentence',
       entry_zone: { low_usd: null, high_usd: null, basis: '' },
       upside_target: { price_usd: null, basis: '' },
       invalidation_trigger: { price_usd: null, metric: { key: `${METRIC_KEYS.join(' | ')}`, below_30d_usd: null }, statement: '' },
+      ...(v2 ? { short: { invalidation_ceiling_usd: null, breakdown_catalyst: '', failed_checks: [TESTS.join(' | ')], breakdown_trigger_price_usd: null, downside_target_usd: null, pair: null, basis: '' } } : {}),
     },
     agent_disagreement_note: '',
     sources: [{ source_id: 'S1', url: 'https://...', publisher: '', retrieved_at: '', excerpt: '' }],
   };
+}
+
+// The short sleeve's rules as the @2 prompt states them, from the rules the
+// ticket's packet froze and the sizing it froze: the numbers are the code's.
+function shortBlock(rules, s) {
+  const money = (n) => `$${Number(n).toLocaleString('en-US')}`;
+  return [
+    `- Gate 1, perp venue liquidity: a Hyperliquid perp the desk verified as this token (its oracle price within ${rules.identity_price_tolerance_pct}% of the desk's own stored price; a ticker match alone verifies nothing), with 24-hour notional volume of at least ${money(rules.min_day_ntl_vlm_usd)} and an impact-price round trip of at most ${rules.max_impact_spread_pct}%.`,
+    `- Gate 2, funding carry cap: annualized short funding carry better than ${rules.min_short_carry_apr_pct}% APR. Worse is a crowded short paying punitive funding: no risk.`,
+    `- Gate 3, breakdown confirmation: at least one trigger the desk reads itself: its stored price at or under the support level you name, DefiLlama fees or revenue down at least ${rules.fee_drop_min_pct}% (the last 7 completed days against the 30), or a Tier-0 radar trigger from the last ${rules.radar_trigger_fresh_hours} hours.`,
+    '- Your invalidation ceiling must be above the desk\'s stored price, your breakdown catalyst must be stated, and every test you name in failed_checks must be a fail in your own block.',
+    '- A gate that fails, or that the desk cannot read, caps the paper risk to $0 and the ticket reads WATCH_ONLY. Your proposal is kept beside the reason. A missing reading is never a pass.',
+    `- When every gate passes the desk suggests ${usd(s.standard_risk_usd)} of paper risk, which Eric may approve, halve to ${usd(s.starter_risk_usd)} or leave. It is recorded on the desk's shadow short book only: nothing places an order.`,
+  ].join('\n');
 }
 
 function sizingBlock(s) {
@@ -595,9 +679,11 @@ function sizingBlock(s) {
   ].join('\n');
 }
 
-function renderPrompt(ws, { ticket, project, packetText, packetSha, reportText }) {
+function renderPrompt(ws, { ticket, project, packetText, packetSha, reportText, shortRules = null }) {
   const fill = (tpl, vars) => tpl.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m));
-  return fill(templateText(ws, 'ticket-prompt.v1.md'), {
+  const v2 = isV2(ticket);
+  return fill(templateText(ws, v2 ? 'ticket-prompt.v2.md' : 'ticket-prompt.v1.md'), {
+    ...(v2 ? { SHORT_BLOCK: shortBlock(shortRules || require('./short-gate').RULES, ticket.sizing) } : {}),
     PROJECT_NAME: project.name,
     SYMBOL: project.symbol || 'no ticker',
     PROJECT_ID: project.project_id,
@@ -758,6 +844,13 @@ function createTicket(ws, args = {}) {
     packet.value_capture = att.value_capture;
     packet.notes.push('contract: the latest contract observation of each chain (frozen beside this packet) and the contract gate\'s verdict, in its mode; value_capture: holder yield against dilution, never a share of revenue.');
   }
+  // The short sleeve (cr-ticket-prompt@2), only while Eric has it on and only
+  // for a ticket a Prosecutor will answer: the desk's gate receipt is as before.
+  const v2 = shortSleeveOn(ws) && !gated;
+  if (v2) {
+    packet.short_sleeve = shortEvidenceOf(ws, project, packet.market, now);
+    packet.notes.push('short_sleeve: the perp reading, fee trend and radar trigger the desk had stored for this token when the ticket was opened, for the short gate (cr-short-gate@1). A perp state other than verified is no usable reading; nothing here is a price to trade at.');
+  }
   const packetText = jsonText(packet);
   const packetSha = sha256(packetText);
   if (gated) return closeGate(ws, { pid, project, researcher, packet, packetText, packetSha, sizing, now, rid: gateRid, frozen: att ? att.frozen : [], reasonKind: pregate ? null : 'contract_block' });
@@ -770,7 +863,7 @@ function createTicket(ws, args = {}) {
     created_by: ws.actor || null,
     channel: args.channel || ws.actor || 'cli',
     utterance: typeof args.utterance === 'string' ? args.utterance.slice(0, 2000) : null,
-    versions: { prompt: PROMPT_VERSION, format: FORMAT, sizing: sizing.version, invalidation: sizing.version === SIZING_V5 ? INVALIDATION_V3 : INVALIDATION_VERSION },
+    versions: { prompt: v2 ? PROMPT_V2 : PROMPT_VERSION, format: v2 ? FORMAT_V2 : FORMAT, sizing: sizing.version, invalidation: sizing.version === SIZING_V5 ? INVALIDATION_V3 : INVALIDATION_VERSION, ...(v2 ? { short_gate: require('./short-gate').VERSION } : {}) },
     basis: { researcher, held: packet.held, exits: packet.exits, market: packet.market, native: packet.native, ...(packet.contract ? { contract: packet.contract, value_capture: packet.value_capture } : {}) },
     sizing,
     packet: { path: `${dir}/packet.json`, sha256: packetSha, captured_at: at },
@@ -778,8 +871,8 @@ function createTicket(ws, args = {}) {
     paid_requests: 'none: the Prosecutor is Claude through its connection or the local runner (Eric\'s subscription); the desk sends no model request.',
     job: { provider: 'claude', role: 'prosecutor', state: assistant ? 'running' : 'waiting', mode: assistant ? args.mode || 'cowork' : 'manual', receipt_id: null, receipts: [], updated_at: at, note: assistant ? 'Taken by Claude.' : 'Waiting for Claude: ask Claude (CryptoResearch connector) for the waiting ticket, or run npm run pilot.' },
   };
-  const prompt = renderPrompt(ws, { ticket, project, packetText, packetSha, reportText });
-  ticket.prompt = { version: PROMPT_VERSION, path: `${dir}/prompt.md`, sha256: sha256(prompt), chars: prompt.length };
+  const prompt = renderPrompt(ws, { ticket, project, packetText, packetSha, reportText, shortRules: v2 ? packet.short_sleeve.rules : null });
+  ticket.prompt = { version: v2 ? PROMPT_V2 : PROMPT_VERSION, path: `${dir}/prompt.md`, sha256: sha256(prompt), chars: prompt.length };
   const out = runOp(ws, { type: 'ticket_create', summary: `PM ticket for ${pid}` }, (op) => {
     // Checked again under the lock: a ticket another caller opened meanwhile,
     // or a receipt saved on this report meanwhile, is answered, never doubled.
@@ -1284,8 +1377,12 @@ function saveDraft(ws, pid, tid, { text, note = null }) {
 // ---------------------------------------------------------------------------
 // Saving the Prosecutor's ticket
 
-function normalizeBlock(b) {
+// v2: the block answers a cr-ticket-prompt@2 ticket, so it may propose
+// SHORT_CANDIDATE and carries proposal.short. Without it the block is held to
+// cr.ticket.v1 exactly as before.
+function normalizeBlock(b, { v2 = false } = {}) {
   const errors = [];
+  const allowed = v2 ? PROPOSALS_V2 : PROPOSALS;
   const p = b.prosecution && typeof b.prosecution === 'object' ? b.prosecution : {};
   const q = b.proposal && typeof b.proposal === 'object' ? b.proposal : {};
   const num = (v, what) => {
@@ -1308,8 +1405,8 @@ function normalizeBlock(b) {
     if (!['fatal', 'serious', 'minor'].includes(f && f.severity)) errors.push(`prosecution.fatal_flaws[${i}].severity is not fatal, serious or minor; read as serious, and the ticket is not granted automatically.`);
   });
   const flaws = (Array.isArray(p.fatal_flaws) ? p.fatal_flaws : []).slice(0, 20).map((f) => ({ test: [...TESTS, 'other'].includes(f && f.test) ? f.test : 'other', severity: ['fatal', 'serious', 'minor'].includes(f && f.severity) ? f.severity : 'serious', finding: str(f && f.finding, 1200), source_ids: Array.isArray(f && f.source_ids) ? f.source_ids.map(String).slice(0, 20) : [] })).filter((f) => f.finding);
-  const type = PROPOSALS.includes(q.proposal_type) ? q.proposal_type : null;
-  if (!type) errors.push(`proposal.proposal_type must be one of ${PROPOSALS.join(', ')}.`);
+  const type = allowed.includes(q.proposal_type) ? q.proposal_type : null;
+  if (!type) errors.push(`proposal.proposal_type must be one of ${allowed.join(', ')}.`);
   let thesis = str(q.non_consensus_thesis, 600);
   if (!thesis) errors.push('proposal.non_consensus_thesis is empty.');
   const sentences = thesis.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean);
@@ -1328,6 +1425,25 @@ function normalizeBlock(b) {
   if (m && !metric && (m.below_30d_usd !== null && m.below_30d_usd !== undefined)) errors.push(`invalidation_trigger.metric needs a key (${METRIC_KEYS.join(', ')}) and a positive below_30d_usd; not used.`);
   const invalidation = { price_usd: num(inv.price_usd, 'invalidation_trigger.price_usd'), metric, statement: str(inv.statement, 800) };
   if (RISK_TAKING.has(type) && invalidation.price_usd === null) errors.push('A risk-taking proposal without an invalidation price: the desk cannot watch it by price.');
+  let entryZone = low === null && high === null ? null : { low_usd: low, high_usd: high, basis: str(ez.basis, 600) };
+  let upside = num(up.price_usd, 'upside_target.price_usd') === null ? null : { price_usd: up.price_usd, basis: str(up.basis, 600) };
+  // cr.ticket.v2: the short block, read only for SHORT_CANDIDATE. A short has
+  // no long plan: an entry zone, an upside target or a long-side trigger
+  // written on one is dropped and said, so nothing long is read from it.
+  let short;
+  if (v2 && type === SHORT_CANDIDATE) {
+    const sn = require('./short-gate').normalizeShort(q.short);
+    errors.push(...sn.errors);
+    short = sn.short;
+    if (entryZone || upside || invalidation.price_usd !== null || invalidation.metric) errors.push('A SHORT_CANDIDATE has no long plan: its entry_zone, upside_target and invalidation_trigger price and metric were not used. The level that proves a short wrong is short.invalidation_ceiling_usd.');
+    entryZone = null;
+    upside = null;
+    invalidation.price_usd = null;
+    invalidation.metric = null;
+  } else if (v2) {
+    if (q.short !== null && q.short !== undefined) errors.push('proposal.short is read only for SHORT_CANDIDATE; not used.');
+    short = null;
+  }
   return {
     errors,
     content: {
@@ -1337,9 +1453,10 @@ function normalizeBlock(b) {
       proposal: {
         proposal_type: type,
         non_consensus_thesis: thesis,
-        entry_zone: low === null && high === null ? null : { low_usd: low, high_usd: high, basis: str(ez.basis, 600) },
-        upside_target: num(up.price_usd, 'upside_target.price_usd') === null ? null : { price_usd: up.price_usd, basis: str(up.basis, 600) },
+        entry_zone: entryZone,
+        upside_target: upside,
         invalidation_trigger: invalidation,
+        ...(v2 ? { short } : {}),
       },
       agent_disagreement_note: str(b.agent_disagreement_note, 2000),
       sources: (Array.isArray(b.sources) ? b.sources : []).slice(0, 80).map((s) => ({ source_id: str(s && s.source_id, 20), url: str(s && s.url, 600), publisher: str(s && s.publisher, 200), retrieved_at: str(s && s.retrieved_at, 40), excerpt: str(s && s.excerpt, 600) })).filter((s) => s.url),
@@ -1516,13 +1633,16 @@ function saveTicketOnce(ws, { project_id: pid, ticket_id: tid, text, revision = 
   const ticket = loadTicket(ws, pid, tid);
   if (!ticket) throw new OpError('NOT_FOUND', `No ticket ${tid} for ${pid}.`);
   if (ticket.job.state === 'canceled') throw new OpError('CONFLICT', `Ticket ${tid} was canceled. Nothing was saved.`);
-  const found = require('./forensics').findBlock(body, FORMAT);
-  if (!found.obj) throw new OpError('INVALID', `No ${FORMAT} JSON block was found${found.errors && found.errors.length ? `: ${found.errors.join(' ')}` : ''}. End the text with the fenced JSON block the prompt asks for. Nothing was saved.`);
+  // The block answers the ticket in the format the ticket was opened under.
+  const v2 = isV2(ticket);
+  const format = v2 ? FORMAT_V2 : FORMAT;
+  const found = require('./forensics').findBlock(body, format);
+  if (!found.obj) throw new OpError('INVALID', `No ${format} JSON block was found${found.errors && found.errors.length ? `: ${found.errors.join(' ')}` : ''}. End the text with the fenced JSON block the prompt asks for. Nothing was saved.`);
   const b = found.obj;
-  const expect = { ticket_id: tid, project_id: pid, prompt_version: PROMPT_VERSION, role: 'prosecutor', model: 'claude', researcher_report_id: ticket.basis.researcher.report_id, researcher_report_sha256: ticket.basis.researcher.original.sha256 };
+  const expect = { ticket_id: tid, project_id: pid, prompt_version: v2 ? PROMPT_V2 : PROMPT_VERSION, role: 'prosecutor', model: 'claude', researcher_report_id: ticket.basis.researcher.report_id, researcher_report_sha256: ticket.basis.researcher.original.sha256 };
   const diffs = Object.entries(expect).filter(([k, v]) => b[k] !== v).map(([k, v]) => `${k}: the block says ${JSON.stringify(b[k] === undefined ? null : b[k])}, this ticket's is ${JSON.stringify(v)}`);
   if (diffs.length) throw new OpError('CONFLICT', `Not saved: the JSON block does not answer this ticket. ${diffs.join('; ')}.`, { fields: diffs });
-  const norm = normalizeBlock(b);
+  const norm = v2 ? normalizeBlock(b, { v2: true }) : normalizeBlock(b);
   const c = norm.content;
   if (!c.prosecution.verdict || !c.proposal.proposal_type) throw new OpError('INVALID', `Not saved: ${norm.errors.filter((e) => /verdict|proposal_type/.test(e)).join(' ')}`);
   const textHash = normalizedTextHash(body);
@@ -1554,6 +1674,11 @@ function saveTicketOnce(ws, { project_id: pid, ticket_id: tid, text, revision = 
   const rgrade = basis.researcher.grade;
   let receipt = null;
   let g = null;
+  let short = null;
+  // A SHORT_CANDIDATE (cr.ticket.v2 only) takes no long risk: the long gate
+  // reads it as WATCH_ONLY, so the fields the books and the mandate read stay
+  // at no risk, and the short sleeve's own gate decides its paper risk.
+  const isShort = v2 && c.proposal.proposal_type === SHORT_CANDIDATE;
   // Everything that decides the ticket's risk is read inside the lock, so a
   // price stored between a check and the write cannot slip past it (A03).
   const out = runOp(ws, { type: 'ticket_receipt', summary: `PM ticket for ${pid}` }, (op) => {
@@ -1564,7 +1689,8 @@ function saveTicketOnce(ws, { project_id: pid, ticket_id: tid, text, revision = 
     const t = op.readJson(ticketRel(pid, tid), null);
     if (!t || t.job.state === 'canceled') throw new OpError('CONFLICT', `Ticket ${tid} is no longer open.`);
     const now = Date.now();
-    const g0 = gate(basis, ticket.sizing, c.proposal.proposal_type);
+    const g0 = gate(basis, ticket.sizing, isShort ? 'WATCH_ONLY' : c.proposal.proposal_type);
+    if (isShort) short = shortGateOf(ws, project, packet, c, ticket.sizing, now);
     const admission = admissionOf(ws, project, packet, c.proposal.invalidation_trigger, now);
     const breached = admission.breached;
     const exemptType = EXEMPT_FROM_BORN_CHECK.has(c.proposal.proposal_type) || EXEMPT_FROM_BORN_CHECK.has(g0.proposal_type);
@@ -1616,6 +1742,10 @@ function saveTicketOnce(ws, { project_id: pid, ticket_id: tid, text, revision = 
         ...(contractAdmission ? { contract_admission: { ...contractAdmission, held_risk: g.contract_hold ? { from: g1.proposal_type, risk_usd: g1.suggested_risk_usd, reason: g.capped.reason } : null } } : {}),
         admission: { version: admission.version, checked_at: admission.checked_at, price_stale_minutes: admission.price_stale_minutes, price: admission.price, metric: admission.metric, held_risk: g.admission_hold ? { from: g0.proposal_type, risk_usd: g0.suggested_risk_usd, reason: g.capped.reason } : null, limit: admission.limit },
         ...(breached && exemptType ? { trigger_breached_at_save: { kind: breached.kind, words: breached.words } } : {}),
+        // The short sleeve's own result (cr-short-gate@1), apart from every
+        // long field above: its paper risk, each gate, and the model's
+        // proposal kept beside the reason when it is capped to $0.
+        ...(short ? { short } : {}),
       },
       // Both agents' own figures and verdicts, side by side; the spread is the
       // difference between the two, never their average.
@@ -1637,6 +1767,7 @@ function saveTicketOnce(ws, { project_id: pid, ticket_id: tid, text, revision = 
   if (out.result && out.result.replay) return { status: 'unchanged', receipt_id: out.result.replay.receipt_id, receipt: out.result.replay, verified: true, message: `This exact text is already saved as ${out.result.replay.receipt_id}.` };
   const rid = receipt.receipt_id;
   const capped = g.capped ? ` The desk capped ${g.capped.from} to ${g.proposal_type}: ${g.capped.reason}` : '';
+  const shortWords = short ? (short.risk_allowed ? ` Short sleeve: ${SHORT_CANDIDATE} passed every gate; suggested paper risk ${usd(short.suggested_risk_usd)} on the shadow book.` : ` Short sleeve: the desk capped ${SHORT_CANDIDATE} to $0 (${short.proposal_type}): ${short.capped.reason}`) : '';
   const clamped = receipt.as_of_clamped ? ` Its as_of (${receipt.as_of_clamped.written}) was after the save; the receipt records the time of saving and keeps what was written.` : '';
   return {
     status: out.verified ? 'saved' : 'unverified',
@@ -1645,7 +1776,7 @@ function saveTicketOnce(ws, { project_id: pid, ticket_id: tid, text, revision = 
     verified: out.verified,
     files: out.files,
     message: out.verified
-      ? `Saved ticket ${rid} for ${project.name}: ${g.proposal_type}, suggested risk ${usd(g.suggested_risk_usd)}. Waiting for Eric's PM review.${capped}${clamped}${rev ? ` A revision of ${rev.of}; the original is unchanged.` : ''}${norm.errors.length ? ` ${norm.errors.length} format note${norm.errors.length === 1 ? '' : 's'} kept with it.` : ''}`
+      ? `Saved ticket ${rid} for ${project.name}: ${g.proposal_type}, suggested risk ${usd(g.suggested_risk_usd)}. Waiting for Eric's PM review.${capped}${shortWords}${clamped}${rev ? ` A revision of ${rev.of}; the original is unchanged.` : ''}${norm.errors.length ? ` ${norm.errors.length} format note${norm.errors.length === 1 ? '' : 's'} kept with it.` : ''}`
       : `The desk wrote ${rid} but could not confirm it read back as written. Save the same text again; if it landed, nothing changes.`,
   };
 }
@@ -2571,6 +2702,8 @@ function view(ws, pid, { now = Date.now(), fundamentals = null, receiptId = null
       exit_evidence: gateOnly ? null : exitEvidenceOf(ws, current, now),
       trigger_breached_at_save: d.trigger_breached_at_save || null,
       admission: d.admission || null,
+      // The short sleeve's result, only on a ticket that proposed a short.
+      ...(d.short ? { short: d.short } : {}),
       integrity: gateOnly ? null : integrityOf(ws, current),
       rule_note: (newerRuleOf(current) || {}).words || null,
       can_reopen: (() => {
@@ -3477,6 +3610,12 @@ module.exports = {
   integrityOf,
   PROMPT_VERSION,
   FORMAT,
+  PROMPT_V2,
+  FORMAT_V2,
+  SHORT_CANDIDATE,
+  PROPOSALS_V2,
+  shortSleeveOn,
+  shortEvidenceOf,
   SIZING_VERSION,
   INVALIDATION_VERSION,
   INVALIDATION_V1,

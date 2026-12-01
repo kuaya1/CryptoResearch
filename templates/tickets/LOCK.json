@@ -3,6 +3,7 @@
   "note": "The published ticket prompt texts, pinned. Never edit one in place: publish the next version (ticket-prompt.v2.md) and pin it here.",
   "sha256": {
     "ticket-prompt.v1.md": "2bbd6a60e571aed13e60813535af623ee00e0da16b75e326bb308e293350e06c",
+    "ticket-prompt.v2.md": "34abfedbdc7112b749e5e89cdf3c8e5be722c27c1aa55e50e84348e95c1b6ca6",
     "challenge-prompt.v1.md": "75b6bccacbae60f62f8d43e636e867c7df005f82fadc26a078bc116d4ef60679"
   }
 }

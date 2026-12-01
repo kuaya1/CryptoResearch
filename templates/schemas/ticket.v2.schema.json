@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cr.ticket.v2",
+  "title": "PM trade ticket (the Prosecutor's block, cr-ticket-prompt@2)",
+  "description": "cr.ticket.v1 plus one proposal, SHORT_CANDIDATE, with the short block it must carry: an invalidation ceiling above the price, a concrete breakdown catalyst and at least one of the four tests failed. The desk adds what no model may decide. For the long proposals that is unchanged from v1 (exit cost, suggested risk, status, invalidation). For SHORT_CANDIDATE the desk's long fields read WATCH_ONLY with no risk, and its short gate (cr-short-gate@1, core/short-gate.js) decides from the packet's frozen perp reading, fee trend and radar trigger whether any paper risk is suggested on the shadow book; a gate that fails or cannot be read caps it to $0 and keeps this proposal beside the reason. core/tickets.js normalizes and checks the block; this schema documents it. cr.ticket.v1 is unchanged.",
+  "type": "object",
+  "required": ["format", "ticket_id", "project_id", "prompt_version", "role", "model", "researcher_report_id", "researcher_report_sha256", "prosecution", "proposal"],
+  "properties": {
+    "format": { "const": "cr.ticket.v2" },
+    "ticket_id": { "type": "string", "pattern": "^tk_\\d{4}-\\d{2}-\\d{2}T\\d{6}Z_[a-z2-9]{5}$" },
+    "project_id": { "type": "string" },
+    "prompt_version": { "const": "cr-ticket-prompt@2" },
+    "role": { "const": "prosecutor" },
+    "model": { "const": "claude" },
+    "model_version": { "type": ["string", "null"] },
+    "as_of": { "type": ["string", "null"], "format": "date-time" },
+    "researcher_report_id": { "type": "string" },
+    "researcher_report_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "prosecution": {
+      "type": "object",
+      "required": ["verdict"],
+      "properties": {
+        "verdict": { "enum": ["thesis_survives", "thesis_damaged", "fatal_flaw"] },
+        "conviction_score": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "The Prosecutor's own reading; never Agent 1's grade or an average with it." },
+        "tests": {
+          "type": "object",
+          "properties": {
+            "mercenary_emissions": { "$ref": "#/$defs/test" },
+            "tax_revenue": { "$ref": "#/$defs/test" },
+            "exit_slippage": { "$ref": "#/$defs/test" },
+            "unverified_claims": { "$ref": "#/$defs/test" }
+          }
+        },
+        "fatal_flaws": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["finding"],
+            "properties": {
+              "test": { "enum": ["mercenary_emissions", "tax_revenue", "exit_slippage", "unverified_claims", "other"] },
+              "severity": { "enum": ["fatal", "serious", "minor"] },
+              "finding": { "type": "string" },
+              "source_ids": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "strongest_bull_rebuttal": { "type": "string" }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "required": ["proposal_type", "non_consensus_thesis"],
+      "anyOf": [
+        { "properties": { "proposal_type": { "enum": ["ACCUMULATE", "LIMIT_TRAP", "TRIM_EXIT", "WATCH_ONLY", "HARD_PASS"] } } },
+        { "required": ["short"], "properties": { "proposal_type": { "const": "SHORT_CANDIDATE" }, "short": { "$ref": "#/$defs/short" } } }
+      ],
+      "properties": {
+        "proposal_type": { "enum": ["ACCUMULATE", "LIMIT_TRAP", "TRIM_EXIT", "WATCH_ONLY", "HARD_PASS", "SHORT_CANDIDATE"] },
+        "non_consensus_thesis": { "type": "string", "description": "One sentence." },
+        "entry_zone": { "type": ["object", "null"], "properties": { "low_usd": { "type": ["number", "null"] }, "high_usd": { "type": ["number", "null"] }, "basis": { "type": "string" } } },
+        "upside_target": { "type": ["object", "null"], "properties": { "price_usd": { "type": ["number", "null"] }, "basis": { "type": "string" } } },
+        "invalidation_trigger": {
+          "type": "object",
+          "properties": {
+            "price_usd": { "type": ["number", "null"] },
+            "metric": { "type": ["object", "null"], "properties": { "key": { "enum": ["fees", "revenue", "holders_revenue"] }, "below_30d_usd": { "type": ["number", "null"] } } },
+            "statement": { "type": "string" }
+          }
+        },
+        "short": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/short" }], "description": "Only for SHORT_CANDIDATE; otherwise null." }
+      }
+    },
+    "agent_disagreement_note": { "type": "string" },
+    "sources": {
+      "type": "array",
+      "items": { "type": "object", "properties": { "source_id": { "type": "string" }, "url": { "type": "string" }, "publisher": { "type": "string" }, "retrieved_at": { "type": "string" }, "excerpt": { "type": "string" } } }
+    }
+  },
+  "$defs": {
+    "test": {
+      "type": "object",
+      "properties": {
+        "result": { "enum": ["pass", "fail", "unknown"] },
+        "finding": { "type": "string" },
+        "source_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "short": {
+      "type": "object",
+      "required": ["invalidation_ceiling_usd", "breakdown_catalyst", "failed_checks"],
+      "properties": {
+        "invalidation_ceiling_usd": { "type": "number", "exclusiveMinimum": 0, "description": "A price above the packet's price; at or above it the short thesis is wrong. The desk checks it against its own stored price." },
+        "breakdown_catalyst": { "type": "string", "minLength": 20, "description": "The concrete event that makes the price break down within the horizon. Past price or volume alone is not one." },
+        "failed_checks": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "enum": ["mercenary_emissions", "tax_revenue", "exit_slippage", "unverified_claims"] }, "description": "The four tests recorded as fail in this block; the desk compares them with prosecution.tests." },
+        "breakdown_trigger_price_usd": { "type": ["number", "null"], "description": "Optional support level under the price; the desk reads its stored price against it." },
+        "downside_target_usd": { "type": ["number", "null"] },
+        "pair": { "type": ["object", "null"], "properties": { "benchmark": { "const": "BTC" } } },
+        "basis": { "type": "string" }
+      }
+    }
+  }
+}

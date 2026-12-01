@@ -61,9 +61,11 @@ test('D5: one changed byte, a missing pin or a missing file is refused by name',
     assert.throws(() => L.lockedText(kind, name), (err) => err.code === 'INTEGRITY' && err.message.includes(name) && err.message.includes(L.LOCKS[kind].lock) && /nothing was built from it/.test(err.message), `${kind} ${name}`);
   }
   // The tickets lock was published over LF line ends; that convention holds.
-  const tp = path.join(dir, 'tickets', 'ticket-prompt.v2.md');
+  // (The unpinned next version is v3 since cr-ticket-prompt@2 was published
+  // on 2026-12-01.)
+  const tp = path.join(dir, 'tickets', 'ticket-prompt.v3.md');
   fs.writeFileSync(tp, 'an unpinned next version');
-  assert.throws(() => L.lockedText('tickets', 'ticket-prompt.v2.md'), (err) => err.code === 'INTEGRITY' && /has no pin/.test(err.message));
+  assert.throws(() => L.lockedText('tickets', 'ticket-prompt.v3.md'), (err) => err.code === 'INTEGRITY' && /has no pin/.test(err.message));
   assert.throws(() => L.lockedText('research', 'research-prompt.v9.md'), (err) => err.code === 'NOT_FOUND');
 });
 
