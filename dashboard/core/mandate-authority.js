@@ -232,7 +232,9 @@ function prosecutionHoldOf(ws, receipt) {
   try {
     if (!receipt.text || !receipt.text.path || !receipt.text.sha256) throw new Error('The receipt names no saved ticket text.');
     const text = require('./forensics').verifiedFrozen(ws, receipt.text.path, receipt.text.sha256, 'The saved ticket text');
-    raw = require('./forensics').findBlock(text, T.FORMAT).obj;
+    // The block is in the format the ticket was opened under (cr.ticket.v2
+    // for a cr-ticket-prompt@2 ticket); every other receipt reads as before.
+    raw = require('./forensics').findBlock(text, receipt.versions && receipt.versions.format === T.FORMAT_V2 ? T.FORMAT_V2 : T.FORMAT).obj;
   } catch (err) {
     return hold('TEXT_UNREADABLE', `The Prosecutor's saved text cannot be read against its SHA-256 (${String(err && err.message || err).slice(0, 160)}), so its findings are unknown.`);
   }

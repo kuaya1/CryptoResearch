@@ -1,0 +1,302 @@
+[
+ {
+  "universe": [
+   {
+    "szDecimals": 2,
+    "name": "XBTC",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XALPHA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XBETA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XGAMMA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XDELTA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XEPS",
+    "maxLeverage": 10,
+    "marginTableId": 52,
+    "isDelisted": true
+   },
+   {
+    "szDecimals": 2,
+    "name": "XZETA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XETA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XTHETA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XIOTA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XKAPPA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XLAMBDA",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XMU",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   },
+   {
+    "szDecimals": 2,
+    "name": "XNU",
+    "maxLeverage": 10,
+    "marginTableId": 52
+   }
+  ],
+  "marginTables": [],
+  "collateralToken": 0
+ },
+ [
+  {
+   "funding": "0.0000125",
+   "openInterest": "30000.0",
+   "prevDayPx": "59000.0",
+   "dayNtlVlm": "5000000000.0",
+   "premium": "0.0001",
+   "oraclePx": "60000.0",
+   "markPx": "60000.0",
+   "midPx": "60000.0",
+   "impactPxs": [
+    "59999.0",
+    "60001.0"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.008",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "-0.00003",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "2000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0",
+   "openInterest": "0.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "0.0",
+   "premium": null,
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": null,
+   "impactPxs": null,
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": null,
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": null,
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "700000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "1.8",
+   "markPx": "1.8",
+   "midPx": "1.8",
+   "impactPxs": [
+    "1.799",
+    "1.801"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.985",
+    "2.015"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "25000000.0",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  },
+  {
+   "funding": "0.0000125",
+   "openInterest": "1000000.0",
+   "prevDayPx": "2.0",
+   "dayNtlVlm": "n/a",
+   "premium": "0.0001",
+   "oraclePx": "2.0",
+   "markPx": "2.0",
+   "midPx": "2.0",
+   "impactPxs": [
+    "1.999",
+    "2.001"
+   ],
+   "dayBaseVlm": "12500000.0"
+  }
+ ]
+]
